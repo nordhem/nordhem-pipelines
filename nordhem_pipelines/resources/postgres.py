@@ -1,4 +1,3 @@
-import os
 from sqlalchemy import create_engine, Engine
 from dagster import ConfigurableResource
 
@@ -6,8 +5,8 @@ from dagster import ConfigurableResource
 class PostgresResource(ConfigurableResource):
     host: str = "localhost"
     port: int = 5432
-    user: str = "nordhem"
-    password: str = "nordhem_secret"
+    user: str
+    password: str
     database: str = "nordhem_source"
 
     def get_engine(self) -> Engine:

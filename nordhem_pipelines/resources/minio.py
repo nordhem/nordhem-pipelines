@@ -4,8 +4,8 @@ from dagster import ConfigurableResource
 
 class MinioResource(ConfigurableResource):
     endpoint: str = "http://localhost:9000"
-    access_key: str = "nordhem"
-    secret_key: str = "nordhem_secret"
+    access_key: str
+    secret_key: str
     bucket: str = "nordhem-lake"
 
     def get_client(self):
