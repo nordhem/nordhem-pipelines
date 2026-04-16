@@ -1,0 +1,27 @@
+# Environment
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Dagster
+.dagster/
+logs/
+
+# Synthea
+synthea/synthea-with-dependencies.jar
+synthea/output/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/

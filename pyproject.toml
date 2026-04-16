@@ -1,0 +1,25 @@
+[project]
+name = "nordhem-pipelines"
+version = "0.1.0"
+description = "Dagster pipelines for the Nordhem Data Platform"
+requires-python = "==3.12.*"
+
+dependencies = [
+    "dagster",
+    "dagster-webserver",
+    "dagster-postgres",
+    "sqlalchemy",
+    "psycopg2-binary",
+    "pandas",
+    "boto3",
+    "pyarrow",
+    "pyiceberg[s3fs,pyarrow]>=0.7.0",
+    "faker",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.dagster]
+module_name = "nordhem_pipelines"

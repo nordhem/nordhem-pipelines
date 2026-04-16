@@ -1,0 +1,8 @@
+# Synthea jar is 192MB — over GitHub's 100MB limit, never committed
+# Download from: https://github.com/synthetichealth/synthea/releases
+# Version used: synthea-with-dependencies.jar (latest stable as of April 2026)
+# Command: wget https://github.com/synthetichealth/synthea/releases/latest/download/synthea-with-dependencies.jar
+synthea-with-dependencies.jar
+
+# Generated CSV output — large data files, never committed
+output/
