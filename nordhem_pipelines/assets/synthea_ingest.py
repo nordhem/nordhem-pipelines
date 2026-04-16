@@ -45,6 +45,7 @@ def ingest_synthea(postgres: PostgresResource) -> None:
         log.info(f"Upserted {len(conditions)} diagnoses")
 
         # ── reference.procedure_codes ─────────────────────────────────────────
+        # Load from both procedures.csv and claims_transactions.csv to ensure all codes are present
         procedures = _csv("procedures.csv")[["CODE", "DESCRIPTION"]].drop_duplicates("CODE")
         for _, row in procedures.iterrows():
             conn.execute(text("""
@@ -52,7 +53,21 @@ def ingest_synthea(postgres: PostgresResource) -> None:
                 VALUES (:code, :description)
                 ON CONFLICT (procedure_code) DO NOTHING
             """), {"code": str(row["CODE"])[:20], "description": str(row["DESCRIPTION"])[:500]})
-        log.info(f"Upserted {len(procedures)} procedure codes")
+
+        claim_tx_codes = (
+            _csv("claims_transactions.csv")[["PROCEDURECODE"]]
+            .dropna()
+            .drop_duplicates()
+        )
+        for _, row in claim_tx_codes.iterrows():
+            code = str(row["PROCEDURECODE"]).strip()[:20]
+            if code:
+                conn.execute(text("""
+                    INSERT INTO reference.procedure_codes (procedure_code, description)
+                    VALUES (:code, 'Synthea procedure')
+                    ON CONFLICT (procedure_code) DO NOTHING
+                """), {"code": code})
+        log.info(f"Upserted {len(procedures) + len(claim_tx_codes)} procedure codes")
 
         # ── reference.providers ───────────────────────────────────────────────
         orgs = _csv("organizations.csv")[["Id", "NAME", "ADDRESS", "CITY", "STATE", "ZIP", "PHONE"]].copy()
@@ -184,7 +199,7 @@ def ingest_synthea(postgres: PostgresResource) -> None:
             if not policy_id:
                 continue
 
-            end_date = str(row["END_DATE"])[:10] if pd.notna(row.get("END_DATE")) else None
+            end_date = str(row["END_DATE"])[:10] if pd.notna(row.get("END_DATE")) and str(row.get("END_DATE", "")) not in ("", "nan") else None
             conn.execute(text("""
                 INSERT INTO operational.enrollments
                     (tenant_id, member_id, plan_id, policy_id, enrollment_date, termination_date, enrollment_status)
@@ -200,28 +215,25 @@ def ingest_synthea(postgres: PostgresResource) -> None:
         claim_map = {}
         claim_count = 0
         for _, row in claims.iterrows():
-            patient_id = str(row["PATIENT"])
+            patient_id = str(row["PATIENTID"])
             if patient_id not in patient_to_member:
                 continue
             member_id, tid = patient_to_member[patient_id]
-            plan_code = str(row.get("PRIMARYPATIENTINSURANCE", ""))
+            plan_code = str(row.get("PRIMARYPATIENTINSURANCEID", ""))
             plan_id = payer_to_plan.get(plan_code)
+
+            service_date = str(row.get("SERVICEDATE", "2020-01-01"))[:10]
 
             result = conn.execute(text("""
                 INSERT INTO operational.claims
-                    (tenant_id, member_id, plan_id, external_claim_id, service_date, claim_status,
-                     total_charge, allowed_amount, paid_amount)
-                VALUES (:tid, :member_id, :plan_id, :ext_id, :service_date, 'adjudicated',
-                        :total, :allowed, :paid)
+                    (tenant_id, member_id, plan_id, external_claim_id, service_date, claim_status)
+                VALUES (:tid, :member_id, :plan_id, :ext_id, :service_date, 'adjudicated')
                 ON CONFLICT DO NOTHING
                 RETURNING claim_id
             """), {
                 "tid": tid, "member_id": member_id, "plan_id": plan_id,
                 "ext_id": str(row["Id"])[:100],
-                "service_date": str(row.get("START", "2020-01-01"))[:10],
-                "total": float(row["TOTAL_CLAIM_COST"]) if pd.notna(row.get("TOTAL_CLAIM_COST")) else None,
-                "allowed": float(row["TOTAL_CLAIM_COST"]) if pd.notna(row.get("TOTAL_CLAIM_COST")) else None,
-                "paid": float(row["AMOUNT_COVERED"]) if pd.notna(row.get("AMOUNT_COVERED")) else None,
+                "service_date": service_date,
             })
             returned = result.fetchone()
             if returned:
@@ -237,6 +249,8 @@ def ingest_synthea(postgres: PostgresResource) -> None:
             if claim_id_ext not in claim_map:
                 continue
             claim_id, tid = claim_map[claim_id_ext]
+            procedure_code = str(row.get("PROCEDURECODE", ""))[:20] or None
+            service_date = str(row.get("FROMDATE", "2020-01-01"))[:10]
             conn.execute(text("""
                 INSERT INTO operational.claim_lines
                     (tenant_id, claim_id, line_number, service_date, procedure_code,
@@ -246,12 +260,12 @@ def ingest_synthea(postgres: PostgresResource) -> None:
                 ON CONFLICT DO NOTHING
             """), {
                 "tid": tid, "claim_id": claim_id,
-                "line_num": int(row.get("LINENUMBER", 1)),
-                "service_date": str(row.get("FROMDATE", "2020-01-01"))[:10],
-                "procedure_code": str(row.get("PROCEDURECODES", ""))[:20] or None,
+                "line_num": int(row["LINENOTE"]) if pd.notna(row.get("LINENOTE")) else 1,
+                "service_date": service_date,
+                "procedure_code": procedure_code,
                 "charge": float(row["AMOUNT"]) if pd.notna(row.get("AMOUNT")) else None,
-                "allowed": float(row["AMOUNT"]) if pd.notna(row.get("AMOUNT")) else None,
-                "paid": float(row["PATIENTPAID"]) if pd.notna(row.get("PATIENTPAID")) else None,
+                "allowed": float(row["UNITAMOUNT"]) if pd.notna(row.get("UNITAMOUNT")) else None,
+                "paid": float(row["PAYMENTS"]) if pd.notna(row.get("PAYMENTS")) else None,
             })
             line_count += 1
         log.info(f"Upserted {line_count} claim lines")
